@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.git/
+local-data/
+tests/
+docs/
+infra/
+*.user
+*.suo

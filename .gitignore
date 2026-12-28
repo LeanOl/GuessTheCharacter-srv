@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
+local-data/
+appsettings.Development.local.json
+.env
+infra/
