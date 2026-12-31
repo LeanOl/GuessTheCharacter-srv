@@ -79,6 +79,7 @@ public sealed class ApiIntegrationTests
         Assert.NotNull(session);
         Assert.Equal(GamePhase.AwaitingQuestion, session.Phase);
         Assert.Null(session.RevealedCharacterName);
+        Assert.Null(session.RevealedCharacterFranchise);
 
         HttpResponseMessage askRes = await PostWithOriginAsync(
             client,
@@ -131,6 +132,14 @@ public sealed class ApiIntegrationTests
         Assert.True(winningGuess.IsCorrect);
         Assert.Equal(GameStatus.Won, winningGuess.Status);
         Assert.Equal("Mario", winningGuess.RevealedCharacterName);
+        Assert.Equal("Super Mario", winningGuess.RevealedCharacterFranchise);
+
+        HttpResponseMessage completedRes = await client.GetAsync($"/api/game/sessions/{session.SessionId}");
+        Assert.Equal(HttpStatusCode.OK, completedRes.StatusCode);
+        GameSessionDto? completedSession = await completedRes.Content.ReadFromJsonAsync<GameSessionDto>(JsonOptions);
+        Assert.NotNull(completedSession);
+        Assert.Equal("Mario", completedSession.RevealedCharacterName);
+        Assert.Equal("Super Mario", completedSession.RevealedCharacterFranchise);
     }
 
     [Fact]
@@ -201,14 +210,15 @@ public sealed class ApiIntegrationTests
         IReadOnlyList<CategorySummaryDto>? categories =
             await categoriesRes.Content.ReadFromJsonAsync<IReadOnlyList<CategorySummaryDto>>(JsonOptions);
         Assert.NotNull(categories);
-        Assert.Equal(6, categories.Count);
+        Assert.Equal(5, categories.Count);
         Dictionary<string, int> byName = categories.ToDictionary(c => c.Name, c => c.CharacterCount);
-        Assert.True(byName["Anime & Manga"] >= 100);
-        Assert.True(byName["Video Games"] >= 100);
-        Assert.True(byName["Movies"] >= 100);
-        Assert.True(byName["Comics"] >= 100);
-        Assert.True(byName["TV Shows"] >= 50);
-        Assert.True(byName["Books"] >= 50);
+        Assert.True(byName["Anime Media"] >= 1000);
+        Assert.True(byName["Western Media"] >= 800);
+        Assert.True(byName["Video Games"] >= 700);
+        Assert.True(byName["Comics & Superheroes"] >= 400);
+        Assert.True(byName["Misc"] >= 250);
+        int totalCharacters = categories.Sum(c => c.CharacterCount);
+        Assert.True(totalCharacters >= 4000 && totalCharacters <= 5500);
 
         HttpResponseMessage emptySelection = await PostWithOriginAsync(
             client,
@@ -242,13 +252,13 @@ public sealed class ApiIntegrationTests
         HttpResponseMessage animeOnlyRes = await PostWithOriginAsync(
             client,
             "/api/game/sessions",
-            new { categories = new[] { "Anime & Manga" } },
+            new { categories = new[] { "Anime Media" } },
             csrf);
         Assert.Equal(HttpStatusCode.Created, animeOnlyRes.StatusCode);
         GameSessionDto? animeSession = await animeOnlyRes.Content.ReadFromJsonAsync<GameSessionDto>(JsonOptions);
         Assert.NotNull(animeSession);
         Assert.Single(animeSession.Categories);
-        Assert.Equal("Anime & Manga", animeSession.Categories[0]);
+        Assert.Equal("Anime Media", animeSession.Categories[0]);
 
         HttpResponseMessage giveUpRes = await PostWithOriginAsync(
             client,
@@ -259,14 +269,31 @@ public sealed class ApiIntegrationTests
         GiveUpResultDto? revealed = await giveUpRes.Content.ReadFromJsonAsync<GiveUpResultDto>(JsonOptions);
         Assert.NotNull(revealed);
         Assert.NotEqual("Mario", revealed.RevealedCharacterName);
+        Assert.False(string.IsNullOrWhiteSpace(revealed.RevealedCharacterFranchise));
 
         HttpResponseMessage rosterRes = await client.GetAsync("/api/game/characters");
         IReadOnlyList<CharacterSummaryDto>? roster =
             await rosterRes.Content.ReadFromJsonAsync<IReadOnlyList<CharacterSummaryDto>>(JsonOptions);
         Assert.NotNull(roster);
-        CharacterSummaryDto? matched = roster.FirstOrDefault(c => c.Name == revealed.RevealedCharacterName);
+        Assert.True(roster.Count >= 4000 && roster.Count <= 5500);
+        CharacterSummaryDto? matched = roster.FirstOrDefault(
+            c => c.Name == revealed.RevealedCharacterName
+                && c.Franchise == revealed.RevealedCharacterFranchise
+                && c.Category == "Anime Media");
         Assert.NotNull(matched);
-        Assert.Equal("Anime & Manga", matched.Category);
+        Assert.False(string.IsNullOrWhiteSpace(matched.Franchise));
+
+        CharacterSummaryDto? batmanJoker = roster.FirstOrDefault(
+            c => c.Id == "joker" && c.Franchise == "Batman");
+        CharacterSummaryDto? personaJoker = roster.FirstOrDefault(
+            c => c.Name == "Joker" && c.Franchise == "Persona 5");
+        CharacterSummaryDto? fireForceJoker = roster.FirstOrDefault(
+            c => c.Name == "Joker" && c.Franchise == "Fire Force");
+        Assert.NotNull(batmanJoker);
+        Assert.NotNull(personaJoker);
+        Assert.NotNull(fireForceJoker);
+        Assert.NotEqual(batmanJoker.Id, personaJoker.Id);
+        Assert.NotEqual(personaJoker.Id, fireForceJoker.Id);
     }
 
     private static async Task<string> SignInGuestAsync(HttpClient client)
@@ -324,7 +351,7 @@ public sealed class ApiIntegrationTests
 
     private sealed class FixedMarioSelector : IRandomCharacterSelector
     {
-        public CharacterProfile SelectRandom(IReadOnlyList<CharacterProfile> candidates)
+        public CharacterIndexEntry SelectRandom(IReadOnlyList<CharacterIndexEntry> candidates)
         {
             return candidates.FirstOrDefault(c => string.Equals(c.Id, "mario", StringComparison.Ordinal))
                 ?? candidates[0];

@@ -10,4 +10,5 @@ public sealed class DatabaseOptions
     public string CosmosDatabaseName { get; set; } = "GuessTheCharacter";
     public int CosmosSharedThroughputRu { get; set; } = 400;
     public string SeedFilePath { get; set; } = "data/characters.seed.json";
+    public bool SeedOnStartup { get; set; } = true;
 }

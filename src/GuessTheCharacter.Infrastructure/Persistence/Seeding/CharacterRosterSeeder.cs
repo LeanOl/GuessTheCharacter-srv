@@ -40,10 +40,23 @@ public sealed class CharacterRosterSeeder : IHostedService
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await SeedSharedGuestAccountAsync(cancellationToken);
-        await SeedCharactersAsync(cancellationToken);
+        if (_databaseOptions.SeedOnStartup)
+        {
+            await SeedCharactersAsync(cancellationToken);
+        }
+        else
+        {
+            _logger.LogInformation("Skipping character roster sync on startup because Database:SeedOnStartup is false");
+        }
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public async Task SyncAllAsync(CancellationToken cancellationToken)
+    {
+        await SeedSharedGuestAccountAsync(cancellationToken);
+        await SeedCharactersAsync(cancellationToken);
+    }
 
     private async Task SeedSharedGuestAccountAsync(CancellationToken cancellationToken)
     {
@@ -77,7 +90,9 @@ public sealed class CharacterRosterSeeder : IHostedService
             c => c.Id,
             StringComparer.Ordinal);
 
+        HashSet<string> desiredIds = new(StringComparer.Ordinal);
         List<CharacterProfile> pendingUpserts = new();
+
         foreach (SeedCharacterRecord record in records)
         {
             if (record.WikiSummary.Length > GameRules.MaxWikiSummaryCharacters)
@@ -85,6 +100,8 @@ public sealed class CharacterRosterSeeder : IHostedService
                 throw new InvalidOperationException(
                     $"Character '{record.Id}' exceeds max profile length of {GameRules.MaxWikiSummaryCharacters} characters.");
             }
+
+            desiredIds.Add(record.Id);
 
             CharacterProfile desired = new()
             {
@@ -102,11 +119,22 @@ public sealed class CharacterRosterSeeder : IHostedService
             }
         }
 
+        List<string> obsoleteIds = existingCharacters
+            .Where(existing => !desiredIds.Contains(existing.Id))
+            .Select(existing => existing.Id)
+            .ToList();
+
+        if (obsoleteIds.Count > 0)
+        {
+            await _characterRepository.DeleteManyByIdsAsync(obsoleteIds, cancellationToken);
+            _logger.LogInformation("Removed {ObsoleteCount} obsolete character profiles", obsoleteIds.Count);
+        }
+
         if (pendingUpserts.Count == 0)
         {
             _logger.LogInformation(
                 "Character roster already up to date with {CharacterCount} profiles",
-                existingCharacters.Count);
+                desiredIds.Count);
             return;
         }
 

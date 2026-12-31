@@ -6,7 +6,7 @@ namespace GuessTheCharacter.Infrastructure.SystemServices;
 
 public sealed class CryptoRandomCharacterSelector : IRandomCharacterSelector
 {
-    public CharacterProfile SelectRandom(IReadOnlyList<CharacterProfile> candidates)
+    public CharacterIndexEntry SelectRandom(IReadOnlyList<CharacterIndexEntry> candidates)
     {
         int index = RandomNumberGenerator.GetInt32(0, candidates.Count);
         return candidates[index];

@@ -6,6 +6,7 @@ public sealed record CharacterSummaryDto(
     string Id,
     string Name,
     IReadOnlyList<string> Aliases,
+    string Franchise,
     string Category);
 
 public sealed record CategorySummaryDto(
@@ -23,6 +24,7 @@ public sealed record GameSessionDto(
     int GuessCount,
     string InitialGreeting,
     string? RevealedCharacterName,
+    string? RevealedCharacterFranchise,
     IReadOnlyList<string> Categories,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset UpdatedAtUtc);
@@ -37,7 +39,7 @@ public sealed record AskQuestionResultDto(
     GamePhase Phase,
     int QuestionCount);
 
-public sealed record SubmitGuessCommand(string CharacterName);
+public sealed record SubmitGuessCommand(string CharacterName, string? CharacterId = null);
 
 public sealed record SubmitGuessResultDto(
     string SessionId,
@@ -46,7 +48,8 @@ public sealed record SubmitGuessResultDto(
     GamePhase Phase,
     GameStatus Status,
     int GuessCount,
-    string? RevealedCharacterName);
+    string? RevealedCharacterName,
+    string? RevealedCharacterFranchise);
 
 public sealed record SkipGuessResultDto(
     string SessionId,
@@ -56,4 +59,5 @@ public sealed record GiveUpResultDto(
     string SessionId,
     GamePhase Phase,
     GameStatus Status,
-    string RevealedCharacterName);
+    string RevealedCharacterName,
+    string? RevealedCharacterFranchise);

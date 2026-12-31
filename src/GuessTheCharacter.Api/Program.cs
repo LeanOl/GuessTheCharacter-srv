@@ -1,17 +1,40 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json.Serialization;
 using GuessTheCharacter.Api.Middleware;
 using GuessTheCharacter.Api.Security;
 using GuessTheCharacter.Infrastructure;
 using GuessTheCharacter.Infrastructure.Options;
+using GuessTheCharacter.Infrastructure.Persistence.Seeding;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+
+bool seedOnlyMode = args.Any(arg => string.Equals(arg, "--seed-only", StringComparison.OrdinalIgnoreCase));
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddGuessTheCharacterCore(builder.Configuration);
 builder.Services.AddSingleton<AuthCookieManager>();
+
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/json" });
+});
+
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
+
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+{
+    options.Level = CompressionLevel.Fastest;
+});
 
 builder.Services
     .AddControllers()
@@ -81,6 +104,14 @@ builder.Services.AddAuthorization();
 
 WebApplication app = builder.Build();
 
+if (seedOnlyMode)
+{
+    CharacterRosterSeeder seeder = app.Services.GetRequiredService<CharacterRosterSeeder>();
+    await seeder.SyncAllAsync(CancellationToken.None);
+    return;
+}
+
+app.UseResponseCompression();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<DomainExceptionMiddleware>();
 app.UseCors("AuthorizedWebClient");

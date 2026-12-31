@@ -43,7 +43,8 @@ public static class DependencyInjection
         RegisterAiProvider(services, configuration);
         RegisterEmailSender(services, configuration);
 
-        services.AddHostedService<CharacterRosterSeeder>();
+        services.AddSingleton<CharacterRosterSeeder>();
+        services.AddHostedService(sp => sp.GetRequiredService<CharacterRosterSeeder>());
         return services;
     }
 
@@ -63,8 +64,8 @@ public static class DependencyInjection
                 new CosmosClientOptions
                 {
                     ConnectionMode = ConnectionMode.Gateway,
-                    MaxRetryAttemptsOnRateLimitedRequests = 15,
-                    MaxRetryWaitTimeOnRateLimitedRequests = TimeSpan.FromSeconds(60),
+                    MaxRetryAttemptsOnRateLimitedRequests = 30,
+                    MaxRetryWaitTimeOnRateLimitedRequests = TimeSpan.FromSeconds(120),
                     SerializerOptions = new CosmosSerializationOptions
                     {
                         PropertyNamingPolicy = CosmosPropertyNamingPolicy.CamelCase

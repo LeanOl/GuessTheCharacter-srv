@@ -45,6 +45,33 @@ internal sealed class CharacterDocument
     };
 }
 
+internal sealed class CharacterIndexDocument
+{
+    [JsonProperty("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonProperty("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonProperty("aliases")]
+    public List<string> Aliases { get; set; } = new();
+
+    [JsonProperty("franchise")]
+    public string Franchise { get; set; } = string.Empty;
+
+    [JsonProperty("medium")]
+    public string Medium { get; set; } = string.Empty;
+
+    public CharacterIndexEntry ToDomain() => new()
+    {
+        Id = Id,
+        Name = Name,
+        Aliases = Aliases,
+        Franchise = Franchise,
+        Medium = Medium
+    };
+}
+
 internal sealed class UserDocument
 {
     [JsonProperty("id")]

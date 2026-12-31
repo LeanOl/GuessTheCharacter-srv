@@ -22,6 +22,7 @@ public sealed class GameController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<CharacterSummaryDto>>> GetCharacters(
         CancellationToken cancellationToken)
     {
+        Response.Headers["Cache-Control"] = "private, max-age=300";
         IReadOnlyList<CharacterSummaryDto> roster = await _gameService.GetRosterAsync(cancellationToken);
         return Ok(roster);
     }
@@ -30,6 +31,7 @@ public sealed class GameController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<CategorySummaryDto>>> GetCategories(
         CancellationToken cancellationToken)
     {
+        Response.Headers["Cache-Control"] = "private, max-age=300";
         IReadOnlyList<CategorySummaryDto> categories = await _gameService.GetCategoriesAsync(cancellationToken);
         return Ok(categories);
     }
@@ -91,7 +93,7 @@ public sealed class GameController : ControllerBase
         SubmitGuessResultDto result = await _gameService.SubmitGuessAsync(
             userId,
             sessionId,
-            new SubmitGuessCommand(body.CharacterName),
+            new SubmitGuessCommand(body.CharacterName, body.CharacterId),
             cancellationToken);
         return Ok(result);
     }
@@ -118,5 +120,5 @@ public sealed class GameController : ControllerBase
 
     public sealed record StartSessionBody(IReadOnlyList<string>? Categories);
     public sealed record AskQuestionBody(string Question, string? Language = null);
-    public sealed record SubmitGuessBody(string CharacterName);
+    public sealed record SubmitGuessBody(string CharacterName, string? CharacterId = null);
 }

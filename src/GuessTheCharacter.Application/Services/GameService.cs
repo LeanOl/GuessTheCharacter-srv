@@ -43,16 +43,17 @@ public sealed class GameService
 
     public async Task<IReadOnlyList<CharacterSummaryDto>> GetRosterAsync(CancellationToken cancellationToken)
     {
-        IReadOnlyList<CharacterProfile> characters = await _characterRepository.GetAllAsync(cancellationToken);
+        IReadOnlyList<CharacterIndexEntry> characters = await _characterRepository.GetIndexAsync(cancellationToken);
         return characters
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(c => new CharacterSummaryDto(c.Id, c.Name, c.Aliases, c.Medium))
+            .ThenBy(c => c.Franchise, StringComparer.OrdinalIgnoreCase)
+            .Select(c => new CharacterSummaryDto(c.Id, c.Name, c.Aliases, c.Franchise, c.Medium))
             .ToArray();
     }
 
     public async Task<IReadOnlyList<CategorySummaryDto>> GetCategoriesAsync(CancellationToken cancellationToken)
     {
-        IReadOnlyList<CharacterProfile> characters = await _characterRepository.GetAllAsync(cancellationToken);
+        IReadOnlyList<CharacterIndexEntry> characters = await _characterRepository.GetIndexAsync(cancellationToken);
         return characters
             .GroupBy(c => c.Medium, StringComparer.OrdinalIgnoreCase)
             .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
@@ -66,7 +67,7 @@ public sealed class GameService
         CancellationToken cancellationToken)
     {
         UserAccount user = await RequireUserAsync(userId, cancellationToken);
-        IReadOnlyList<CharacterProfile> roster = await _characterRepository.GetAllAsync(cancellationToken);
+        IReadOnlyList<CharacterIndexEntry> roster = await _characterRepository.GetIndexAsync(cancellationToken);
         if (roster.Count == 0)
         {
             throw new DomainException(
@@ -74,7 +75,7 @@ public sealed class GameService
                 "Character roster is currently empty.");
         }
 
-        IReadOnlyList<CharacterProfile> candidates = roster;
+        IReadOnlyList<CharacterIndexEntry> candidates = roster;
         string[] resolvedCategories = roster
             .Select(c => c.Medium)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -112,7 +113,7 @@ public sealed class GameService
                 .ToArray();
         }
 
-        CharacterProfile selectedCharacter = _characterSelector.SelectRandom(candidates);
+        CharacterIndexEntry selectedCharacter = _characterSelector.SelectRandom(candidates);
         DateTimeOffset nowUtc = _clock.UtcNow;
 
         int? ttlSeconds = user.IsGuest ? GameRules.GuestSessionTimeToLiveSeconds : null;
@@ -129,7 +130,7 @@ public sealed class GameService
         user.AddUnfinishedSession(session.Id, nowUtc);
         await _userRepository.UpsertAsync(user, cancellationToken);
 
-        return MapSession(session, revealedCharacterName: null);
+        return MapSession(session, revealedCharacterName: null, revealedCharacterFranchise: null);
     }
 
     public async Task<GameSessionDto> GetSessionAsync(
@@ -139,15 +140,17 @@ public sealed class GameService
     {
         GameSession session = await RequireSessionAsync(userId, sessionId, cancellationToken);
         string? revealedName = null;
+        string? revealedFranchise = null;
         if (session.Status != GameStatus.Active)
         {
-            CharacterProfile? secretCharacter = await _characterRepository.GetByIdAsync(
+            CharacterIndexEntry? secretCharacter = await _characterRepository.FindIndexByIdAsync(
                 session.SecretCharacterId,
                 cancellationToken);
             revealedName = secretCharacter?.Name;
+            revealedFranchise = secretCharacter?.Franchise;
         }
 
-        return MapSession(session, revealedName);
+        return MapSession(session, revealedName, revealedFranchise);
     }
 
     public async Task<IReadOnlyList<GameSessionDto>> GetActiveSessionsAsync(
@@ -157,7 +160,7 @@ public sealed class GameService
         IReadOnlyList<GameSession> sessions = await _sessionRepository.GetActiveByUserIdAsync(userId, cancellationToken);
         return sessions
             .OrderByDescending(s => s.UpdatedAtUtc)
-            .Select(s => MapSession(s, revealedCharacterName: null))
+            .Select(s => MapSession(s, revealedCharacterName: null, revealedCharacterFranchise: null))
             .ToArray();
     }
 
@@ -210,7 +213,7 @@ public sealed class GameService
     {
         EnforceMessageRateLimit(userId);
 
-        if (string.IsNullOrWhiteSpace(command.CharacterName))
+        if (string.IsNullOrWhiteSpace(command.CharacterName) && string.IsNullOrWhiteSpace(command.CharacterId))
         {
             throw new DomainException(DomainErrorCode.InvalidCharacterGuess, "Select a valid character to guess.");
         }
@@ -218,17 +221,24 @@ public sealed class GameService
         GameSession session = await RequireSessionAsync(userId, sessionId, cancellationToken);
         session.EnsureCanGuessOrSkip();
 
-        CharacterProfile? guessedCharacter = await _characterRepository.FindByNameOrAliasAsync(
-            command.CharacterName,
-            cancellationToken);
+        CharacterIndexEntry? guessedCharacter = !string.IsNullOrWhiteSpace(command.CharacterId)
+            ? await _characterRepository.FindIndexByIdAsync(command.CharacterId.Trim(), cancellationToken)
+            : await _characterRepository.FindIndexByGuessAsync(
+                command.CharacterName,
+                session.IncludedCategories,
+                cancellationToken);
+
         if (guessedCharacter is null)
         {
+            string displayAttempt = string.IsNullOrWhiteSpace(command.CharacterName)
+                ? command.CharacterId ?? string.Empty
+                : command.CharacterName.Trim();
             throw new DomainException(
                 DomainErrorCode.InvalidCharacterGuess,
-                $"'{command.CharacterName.Trim()}' is not a valid character in the roster.");
+                $"'{displayAttempt}' is not a valid character in the roster.");
         }
 
-        CharacterProfile? secretCharacter = await _characterRepository.GetByIdAsync(
+        CharacterIndexEntry? secretCharacter = await _characterRepository.FindIndexByIdAsync(
             session.SecretCharacterId,
             cancellationToken);
         if (secretCharacter is null)
@@ -254,7 +264,8 @@ public sealed class GameService
                 Phase: session.Phase,
                 Status: session.Status,
                 GuessCount: session.GuessCount,
-                RevealedCharacterName: secretCharacter.Name);
+                RevealedCharacterName: secretCharacter.Name,
+                RevealedCharacterFranchise: secretCharacter.Franchise);
         }
 
         session.RecordWrongGuess(nowUtc);
@@ -267,7 +278,8 @@ public sealed class GameService
             Phase: session.Phase,
             Status: session.Status,
             GuessCount: session.GuessCount,
-            RevealedCharacterName: null);
+            RevealedCharacterName: null,
+            RevealedCharacterFranchise: null);
     }
 
     public async Task<SkipGuessResultDto> SkipGuessAsync(
@@ -293,7 +305,7 @@ public sealed class GameService
         await _sessionRepository.UpsertAsync(session, cancellationToken);
         await RemoveUnfinishedSessionFromUserAsync(userId, session.Id, nowUtc, cancellationToken);
 
-        CharacterProfile? secretCharacter = await _characterRepository.GetByIdAsync(
+        CharacterIndexEntry? secretCharacter = await _characterRepository.FindIndexByIdAsync(
             session.SecretCharacterId,
             cancellationToken);
 
@@ -301,7 +313,8 @@ public sealed class GameService
             SessionId: session.Id,
             Phase: session.Phase,
             Status: session.Status,
-            RevealedCharacterName: secretCharacter?.Name ?? "Unknown");
+            RevealedCharacterName: secretCharacter?.Name ?? "Unknown",
+            RevealedCharacterFranchise: secretCharacter?.Franchise);
     }
 
     private void EnforceMessageRateLimit(string userId)
@@ -366,7 +379,10 @@ public sealed class GameService
         }
     }
 
-    private static GameSessionDto MapSession(GameSession session, string? revealedCharacterName)
+    private static GameSessionDto MapSession(
+        GameSession session,
+        string? revealedCharacterName,
+        string? revealedCharacterFranchise)
     {
         return new GameSessionDto(
             SessionId: session.Id,
@@ -376,6 +392,7 @@ public sealed class GameService
             GuessCount: session.GuessCount,
             InitialGreeting: GameRules.InitialBotGreeting,
             RevealedCharacterName: revealedCharacterName,
+            RevealedCharacterFranchise: revealedCharacterFranchise,
             Categories: session.IncludedCategories,
             CreatedAtUtc: session.CreatedAtUtc,
             UpdatedAtUtc: session.UpdatedAtUtc);

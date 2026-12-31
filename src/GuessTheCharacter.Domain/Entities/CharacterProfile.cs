@@ -9,28 +9,22 @@ public sealed class CharacterProfile
     public string Medium { get; init; } = string.Empty;
     public string WikiSummary { get; init; } = string.Empty;
 
+    public string DisplayLabel => string.IsNullOrWhiteSpace(Franchise)
+        ? Name
+        : $"{Name} ({Franchise})";
+
+    public CharacterIndexEntry ToIndexEntry() => new()
+    {
+        Id = Id,
+        Name = Name,
+        Aliases = Aliases,
+        Franchise = Franchise,
+        Medium = Medium
+    };
+
     public bool MatchesGuess(string candidateName)
     {
-        if (string.IsNullOrWhiteSpace(candidateName))
-        {
-            return false;
-        }
-
-        string normalizedCandidate = NormalizeLabel(candidateName);
-        if (string.Equals(NormalizeLabel(Name), normalizedCandidate, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        foreach (string alias in Aliases)
-        {
-            if (string.Equals(NormalizeLabel(alias), normalizedCandidate, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return ToIndexEntry().MatchesGuess(candidateName);
     }
 
     public IReadOnlyList<string> GetForbiddenLeakTerms()
@@ -52,10 +46,5 @@ public sealed class CharacterProfile
         {
             terms.Add(trimmed);
         }
-    }
-
-    private static string NormalizeLabel(string value)
-    {
-        return string.Join(' ', value.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 }

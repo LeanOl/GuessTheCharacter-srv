@@ -4,5 +4,5 @@ namespace GuessTheCharacter.Application.Abstractions.System;
 
 public interface IRandomCharacterSelector
 {
-    CharacterProfile SelectRandom(IReadOnlyList<CharacterProfile> candidates);
+    CharacterIndexEntry SelectRandom(IReadOnlyList<CharacterIndexEntry> candidates);
 }
